@@ -10,7 +10,13 @@
     <svg class="absolute inset-0 w-full h-full pointer-events-none">
       <g v-for="r in store.currentDoc?.results || []" :key="r.id">
         <rect :x="r.bbox[0]" :y="r.bbox[1]" :width="r.bbox[2]" :height="r.bbox[3]"
-          fill="none" stroke="rgba(251,191,36,0.6)" stroke-width="2" />
+          fill="none"
+          :stroke="store.locatedResultId === r.id ? '#f59e0b' : 'rgba(251,191,36,0.6)'"
+          :stroke-width="store.locatedResultId === r.id ? 4 : 2"
+          :class="store.locatedResultId === r.id ? 'animate-pulse' : ''" />
+        <rect v-if="store.locatedResultId === r.id"
+          :x="r.bbox[0] - 2" :y="r.bbox[1] - 2" :width="r.bbox[2] + 4" :height="r.bbox[3] + 4"
+          fill="rgba(245,158,11,0.15)" stroke="none" />
         <text :x="r.bbox[0]" :y="r.bbox[1] - 5" fill="#fbbf24" font-size="12">{{ r.text }}</text>
       </g>
       <!-- Annotations -->

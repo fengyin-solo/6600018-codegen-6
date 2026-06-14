@@ -23,6 +23,19 @@ export interface Annotation {
   content: string
 }
 
+export interface SearchResult extends OCRResult {
+  documentId: string
+  documentName: string
+}
+
+export interface SearchResultWithContext extends SearchResult {
+  contextBefore: OCRResult[]
+  contextAfter: OCRResult[]
+  matchIndex: number
+}
+
+export type ViewMode = 'workspace' | 'search-results'
+
 export interface VariantChar {
   ancient: string
   modern: string

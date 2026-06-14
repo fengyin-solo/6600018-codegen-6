@@ -1,13 +1,16 @@
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
-import type { Document, OCRResult, Annotation } from '../types'
+import type { Document, OCRResult, Annotation, SearchResult, SearchResultWithContext, ViewMode } from '../types'
 
 export const useOcrStore = defineStore('ocr', () => {
   const documents = ref<Document[]>([])
   const currentDoc = ref<Document | null>(null)
   const isLoading = ref(false)
   const searchQuery = ref('')
-  const searchResults = ref<OCRResult[]>([])
+  const searchResults = ref<SearchResult[]>([])
+  const searchResultsWithContext = ref<SearchResultWithContext[]>([])
+  const locatedResultId = ref<string | null>(null)
+  const viewMode = ref<ViewMode>('workspace')
 
   // Mock data
   const MOCK_DOC: Document = {
@@ -85,8 +88,79 @@ export const useOcrStore = defineStore('ocr', () => {
   function searchInDocuments(query: string) {
     const q = query.toLowerCase()
     searchResults.value = documents.value.flatMap(d =>
-      d.results.filter(r => r.text.includes(q) || (r.corrected || '').includes(q))
+      d.results
+        .filter(r => r.text.includes(q) || (r.corrected || '').includes(q))
+        .map(r => ({ ...r, documentId: d.id, documentName: d.name }))
     )
+    searchResultsWithContext.value = documents.value.flatMap(d => {
+      const hits: SearchResultWithContext[] = []
+      d.results.forEach((r, idx) => {
+        const matchText = r.text.toLowerCase()
+        const matchCorrected = (r.corrected || '').toLowerCase()
+        if (matchText.includes(q) || matchCorrected.includes(q)) {
+          const CONTEXT_WINDOW = 3
+          hits.push({
+            ...r,
+            documentId: d.id,
+            documentName: d.name,
+            contextBefore: d.results.slice(Math.max(0, idx - CONTEXT_WINDOW), idx),
+            contextAfter: d.results.slice(idx + 1, Math.min(d.results.length, idx + 1 + CONTEXT_WINDOW)),
+            matchIndex: idx
+          })
+        }
+      })
+      return hits
+    })
+  }
+
+  function setViewMode(mode: ViewMode) {
+    viewMode.value = mode
+  }
+
+  function toggleSearchResultsView() {
+    viewMode.value = viewMode.value === 'search-results' ? 'workspace' : 'search-results'
+  }
+
+  const searchStats = computed(() => {
+    const totalHits = searchResultsWithContext.value.length
+    const docsHit = new Set(searchResultsWithContext.value.map(r => r.documentId)).size
+    return { totalHits, docsHit }
+  })
+
+  function highlightText(text: string, query: string): { before: string; match: string; after: string }[] {
+    if (!query) return [{ before: text, match: '', after: '' }]
+    const q = query.toLowerCase()
+    const src = text.toLowerCase()
+    const segments: { before: string; match: string; after: string }[] = []
+    let idx = 0
+    let pos = 0
+    while (pos < text.length) {
+      const found = src.indexOf(q, pos)
+      if (found === -1) {
+        segments.push({ before: text.slice(pos), match: '', after: '' })
+        break
+      }
+      if (found > pos) {
+        segments.push({ before: text.slice(pos, found), match: '', after: '' })
+      }
+      segments.push({ before: '', match: text.slice(found, found + q.length), after: '' })
+      pos = found + q.length
+      idx++
+    }
+    return segments
+  }
+
+  function locateResult(result: SearchResult) {
+    const doc = documents.value.find(d => d.id === result.documentId)
+    if (doc) {
+      currentDoc.value = doc
+    }
+    locatedResultId.value = result.id
+    viewMode.value = 'workspace'
+  }
+
+  function clearLocate() {
+    locatedResultId.value = null
   }
 
   function exportTEI(): string {
@@ -103,8 +177,10 @@ export const useOcrStore = defineStore('ocr', () => {
   }
 
   return {
-    documents, currentDoc, isLoading, searchQuery, searchResults,
+    documents, currentDoc, isLoading, searchQuery, searchResults, searchResultsWithContext,
+    locatedResultId, viewMode, searchStats,
     loadMockDocument, uploadAndOCR, addAnnotation, removeAnnotation,
-    convertVariant, searchInDocuments, exportTEI
+    convertVariant, searchInDocuments, locateResult, clearLocate, exportTEI,
+    setViewMode, toggleSearchResultsView, highlightText
   }
 })

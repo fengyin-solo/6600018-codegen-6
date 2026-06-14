@@ -1,8 +1,14 @@
 <template>
-  <div class="flex h-screen">
+  <!-- Search Results View -->
+  <SearchResultsPage v-if="store.viewMode === 'search-results'" />
+
+  <!-- Workspace View -->
+  <div v-else class="flex h-screen">
     <!-- Left: Document list -->
     <div class="w-64 bg-gray-900 p-4 flex flex-col gap-3 border-r border-gray-800">
-      <h1 class="text-lg font-bold text-amber-400">古籍 OCR 标注平台</h1>
+      <div class="flex items-center justify-between">
+        <h1 class="text-lg font-bold text-amber-400">古籍 OCR 标注平台</h1>
+      </div>
 
       <div>
         <label class="block bg-amber-500 text-black text-center py-2 rounded cursor-pointer hover:bg-amber-400 text-sm font-medium">
@@ -19,9 +25,29 @@
       <div>
         <input v-model="store.searchQuery" @input="store.searchInDocuments(store.searchQuery)"
           placeholder="全文检索..." class="w-full bg-gray-800 rounded px-3 py-2 text-sm" />
-        <div v-if="store.searchResults.length" class="mt-1 space-y-1">
-          <div v-for="r in store.searchResults" :key="r.id" class="bg-gray-800 rounded p-1 text-xs">
-            {{ r.text }} <span class="text-gray-500">{{ (r.confidence * 100).toFixed(0) }}%</span>
+        <div v-if="store.searchResults.length" class="mt-2 space-y-1">
+          <button
+            @click="store.setViewMode('search-results')"
+            class="w-full flex items-center justify-between px-2.5 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 rounded text-xs transition-colors">
+            <span class="text-amber-300 font-medium">查看全部 {{ store.searchStats.totalHits }} 条结果</span>
+            <span class="text-amber-400">→</span>
+          </button>
+          <div class="max-h-48 overflow-y-auto space-y-1 mt-1">
+            <div v-for="r in store.searchResults.slice(0, 8)" :key="r.id"
+              @click="store.locateResult(r)"
+              class="bg-gray-800 rounded p-2 text-xs cursor-pointer hover:bg-gray-700 transition-colors"
+              :class="store.locatedResultId === r.id ? 'ring-1 ring-amber-400' : ''">
+              <div class="text-amber-300 mb-0.5">{{ r.documentName }}</div>
+              <div class="flex justify-between">
+                <span>{{ r.text }}</span>
+                <span class="text-gray-500">{{ (r.confidence * 100).toFixed(0) }}%</span>
+              </div>
+            </div>
+            <div v-if="store.searchResults.length > 8"
+              @click="store.setViewMode('search-results')"
+              class="text-center py-1.5 text-xs text-gray-500 hover:text-amber-400 cursor-pointer">
+              ...还有 {{ store.searchResults.length - 8 }} 条结果，点击查看全部
+            </div>
           </div>
         </div>
       </div>
@@ -51,11 +77,13 @@
     </div>
 
     <!-- Right: OCR results & annotations -->
-    <div class="w-80 bg-gray-900 p-4 flex flex-col gap-3 border-l border-gray-800 overflow-y-auto">
+    <div class="w-80 bg-gray-900 p-4 flex flex-col gap-3 border-l border-gray-800 overflow-y-auto" ref="rightPanelRef">
       <h3 class="text-amber-300 font-bold text-sm">OCR 识别结果</h3>
       <div v-if="store.currentDoc" class="space-y-2">
         <div v-for="r in store.currentDoc.results" :key="r.id"
-          class="bg-gray-800 rounded p-2 text-sm">
+          :ref="el => { if (el) ocrResultRefs[r.id] = el as HTMLElement }"
+          class="bg-gray-800 rounded p-2 text-sm transition-all duration-300"
+          :class="store.locatedResultId === r.id ? 'ring-2 ring-amber-400 bg-gray-700' : ''">
           <div class="flex justify-between">
             <span class="text-white font-medium">{{ r.text }}</span>
             <span class="text-xs px-2 py-0.5 rounded"
@@ -87,10 +115,23 @@
 </template>
 
 <script setup lang="ts">
+import { ref, watch, nextTick, type ComponentPublicInstance } from 'vue'
 import { useOcrStore } from './store/ocr'
 import ImageCanvas from './components/ImageCanvas.vue'
+import SearchResultsPage from './components/SearchResultsPage.vue'
 
 const store = useOcrStore()
+const rightPanelRef = ref<HTMLElement | null>(null)
+const ocrResultRefs: Record<string, HTMLElement> = {}
+
+watch(() => store.locatedResultId, async (id) => {
+  if (!id) return
+  await nextTick()
+  const el = ocrResultRefs[id]
+  if (el && rightPanelRef.value) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+})
 
 function onUpload(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
